@@ -93,59 +93,83 @@ function juntar(pistas, maximo, tipo, conserto) {
 
 // ---------- contas entre colunas ----------
 
+const soma = v => v.reduce((a, b) => a + b, 0);
+// Cada jeito de fazer a conta: "vale" diz quais linhas servem de prova (2 × 1 = 2 não prova nada) e "volta" acha a coluna i a partir do resultado.
 const CONTAS = [
-  { sinal: "×", faz: (a, b) => a * b, vale: (a, b) => a !== 0 && b !== 0 && a !== 1 && b !== 1, volta: (c, b) => c / b },
-  { sinal: "+", faz: (a, b) => a + b, vale: (a, b) => a !== 0 && b !== 0, volta: (c, b) => c - b },
+  { sinal: "×", faz: (a, b) => a * b, vale: (a, b) => a !== 0 && b !== 0 && a !== 1 && b !== 1, volta: (c, x, i) => c / x[1 - i] },
+  { sinal: "+", faz: (a, b) => a + b, vale: (a, b) => a !== 0 && b !== 0, volta: (c, x, i) => c - x[1 - i] },
 ];
-const bate = (x, y) => Math.abs(x - y) <= 0.0111;
+const CONTAS_DE_TRES = [
+  { sinal: "×", fim: "−", faz: (a, b, d) => a * b - d, vale: (a, b, d) => a * b !== 0 && a !== 1 && b !== 1 && d !== 0, volta: (c, [a, b, d], i) => [(c + d) / b, (c + d) / a, a * b - c][i] },
+  { sinal: "×", fim: "+", faz: (a, b, d) => a * b + d, vale: (a, b, d) => a * b !== 0 && a !== 1 && b !== 1 && d !== 0, volta: (c, [a, b, d], i) => [(c - d) / b, (c - d) / a, c - a * b][i] },
+  { sinal: "×", fim: "−", parte: 1, faz: (a, b, d) => a * b * (1 - d), vale: (a, b, d) => a * b !== 0 && d > 0 && d < 1, volta: (c, [a, b, d], i) => [c / b / (1 - d), c / a / (1 - d), 1 - c / a / b][i] },
+  { sinal: "×", fim: "−", parte: 100, faz: (a, b, d) => a * b * (1 - d / 100), vale: (a, b, d) => a * b !== 0 && d > 0 && d < 100, volta: (c, [a, b, d], i) => [c / b / (1 - d / 100), c / a / (1 - d / 100), 100 - c / a / b * 100][i] },
+];
+const VARIAS = [
+  { nome: "Soma", sinal: "+", faz: (...x) => soma(x), vale: (...x) => x.filter(v => v !== 0).length > 1, volta: (c, x, i) => c - soma(x) + x[i] },
+  { nome: "Média", sinal: "+", faz: (...x) => soma(x) / x.length, vale: (...x) => new Set(x).size > 1, volta: (c, x, i) => c * x.length - soma(x) + x[i] },
+];
+const bate = (x, y, folga = 0.0111) => Math.abs(x - y) <= folga;
 
 // Descobre sozinho que, por exemplo, Quantidade × Preço dá o Total: testa as combinações e fica com as que quase sempre dão certo.
 function acharContas({ numeros, uteis }) {
   const cols = numeros.slice(0, 14), contas = [];
   if (uteis.length < 8) return contas;
-  const testar = (faz, vale, as, c, linhas) => {
+  const testar = ({ faz, vale, folga }, as, c, linhas) => {
     let iguais = 0, vistas = 0, provas = 0;
     for (let u = 0; u < linhas; u++) {
-      const x = as.map(a => valor(a, u)), z = valor(c, u);
-      if (z === null || x.includes(null)) continue;
+      const z = valor(c, u), x = z === null ? null : as.map(a => valor(a, u));
+      if (!x || x.includes(null)) continue;
       vistas++;
-      const ok = bate(faz(...x), z);
+      const ok = bate(faz(...x), z, folga);
       if (ok) iguais++;
       if (ok && vale(...x)) provas++;
+      if (vistas === 20 && iguais < 10) return 0; // já deu para ver que não é
     }
-    return vistas >= 8 && iguais / vistas >= 0.8 && provas >= Math.max(5, vistas * 0.2) ? iguais / vistas : 0;
+    // uma soma de várias colunas não fecha por acaso: metade das linhas já basta
+    return vistas >= 8 && iguais / vistas >= (as.length > 3 ? 0.5 : 0.8) && provas >= Math.max(5, vistas * 0.1) ? iguais / vistas : 0;
   };
   const amostra = Math.min(uteis.length, 300);
   for (const c of cols) {
     let melhor = null;
-    for (const conta of CONTAS)
-      for (let i = 0; i < cols.length; i++)
-        for (let j = i + 1; j < cols.length; j++) {
-          const as = [cols[i], cols[j]];
-          if (as.includes(c) || !testar(conta.faz, conta.vale, as, c, amostra)) continue;
-          const nota = testar(conta.faz, conta.vale, as, c, uteis.length);
-          if (nota > (melhor?.nota || 0)) melhor = { ...conta, as, c, nota };
-        }
-    // quantidade × preço − desconto
-    if (!melhor)
-      for (let i = 0; i < cols.length; i++)
-        for (let j = i + 1; j < cols.length; j++)
-          for (const d of cols) {
-            const as = [cols[i], cols[j], d];
-            if (new Set([...as, c]).size < 4) continue;
-            const faz = (a, b, x) => a * b - x, vale = (a, b, x) => a !== 1 && b !== 1 && x !== 0;
-            if (!testar(faz, vale, as, c, Math.min(amostra, 60))) continue;
-            const nota = testar(faz, vale, as, c, uteis.length);
-            if (nota > (melhor?.nota || 0)) melhor = { sinal: "×", faz, as, c, nota };
-          }
+    const tentar = (conta, as, linhas = amostra) => {
+      if (!testar(conta, as, c, linhas)) return;
+      const nota = testar(conta, as, c, uteis.length);
+      if (nota > (melhor?.nota || 0)) melhor = { ...conta, as, c, nota };
+    };
+    const outras = cols.filter(x => x !== c), pares = outras.flatMap((a, i) => outras.slice(i + 1).map(b => [a, b]));
+    for (const conta of CONTAS) for (const as of pares) tentar(conta, as);
+    if (!melhor) for (const as of pares) for (const d of outras) if (!as.includes(d)) for (const conta of CONTAS_DE_TRES) tentar(conta, [...as, d], Math.min(amostra, 60));
     if (melhor) contas.push(melhor);
   }
+  // "2 × 18 − 3 = 33" e "2 × 18 − 33 = 3" são a mesma conta: fica a que dá o total
+  const ehTotal = c => /total|liquido|pagar/.test(chave(c.nome)) * 1000 + c.k, mesmas = (a, b) => [...a.as, a.c].every(x => x === b.c || b.as.includes(x)) && a.as.length === b.as.length;
+  for (let i = contas.length - 1; i >= 0; i--) if (contas.some(o => o !== contas[i] && mesmas(o, contas[i]) && ehTotal(o.c) > ehTotal(contas[i].c))) contas.splice(i, 1);
+  // um mês em cada coluna e o total no fim: soma as colunas vizinhas, pulando as que já são soma de outras
+  const feitas = new Set(contas.map(x => x.c));
+  numeros.slice(0, 60).forEach((c, i, todas) => {
+    if (feitas.has(c)) return;
+    let melhor = null;
+    for (const antes of [todas.slice(0, i).reverse(), todas.slice(i + 1)])
+      for (const vizinhas of [antes.filter(x => !feitas.has(x)), antes.filter(x => feitas.has(x))])
+        for (let n = 2; n <= vizinhas.length && !melhor; n++)
+          for (const conta of VARIAS) {
+            if (conta.nome === "Soma" && n < 3) continue; // a soma de duas já foi procurada
+            const as = vizinhas.slice(0, n), esta = conta.nome === "Média" ? { ...conta, folga: 0.5 / 10 ** (c.casas || 0) + 0.0001 } : conta;
+            if (conta.nome === "Média" && !c.casas && !/\bmedia\b/.test(chave(c.nome))) continue;
+            const nota = testar(esta, as, c, Math.min(amostra, 60)) && testar(esta, as, c, uteis.length);
+            if (nota) melhor = { ...esta, as: as.sort((a, b) => a.k - b.k), c, nota };
+          }
+    if (melhor) { contas.push(melhor); feitas.add(c); }
+  });
   return contas;
 }
 
 const contaEscrita = (conta, u, com = {}) => {
   const [a, b, d] = conta.as.map(x => mostrarNumero({ ...x, reais: false }, com[x.k] ?? valor(x, u)));
-  return `${a} ${conta.sinal} ${b}${d === undefined ? "" : ` − ${d}`}`;
+  if (conta.nome) return `${conta.nome} de ${curto(conta.as[0].nome, 20)} ${conta.as.length > 2 ? "a" : "e"} ${curto(conta.as.at(-1).nome, 20)}`;
+  const fim = conta.parte ? `${numeroEscrito(Math.round((com[conta.as[2].k] ?? valor(conta.as[2], u)) * 1e4 / conta.parte) / 100, 0, false)}%` : d;
+  return `${a} ${conta.sinal} ${b}${d === undefined ? "" : ` ${conta.fim} ${fim}`}`;
 };
 
 // 41.450 × 16,8878 não dá o total exato porque o preço foi arredondado: a diferença pequena não é erro
@@ -155,31 +179,87 @@ function sobraDoArredondamento({ sinal, as }, [a, b]) {
   return Math.abs(a) * meia(1) + Math.abs(b) * meia(0) + 0.01;
 }
 
+// 60 no lugar de 6 (um zero a mais ou a vírgula fora do lugar) vale 2; 147 no lugar de 174 (números trocados) vale 1, porque acontece por acaso
+function deslize(escrito, seria) {
+  if (!escrito || !seria || escrito * seria < 0) return 0;
+  const vezes = Math.log10(escrito / seria);
+  if (Math.abs(vezes) > 0.5) return Math.abs(vezes - Math.round(vezes)) < 1e-6 ? 2 : 0;
+  const [a, b] = [escrito, seria].map(v => String(Math.round(Math.abs(v) * 100)));
+  return letrasTrocadas(a, b) ? 1 : 0;
+}
+
+// A conta não bate: o errado é o total ou um dos números dela? Procura sinais de erro de digitação em cada um.
+// Devolve o número errado com o valor que ele teria, { duvida } quando pode ser mais de um, ou null quando é o total.
+function quemErrou(conta, x, z, deveria, faixas) {
+  const doTotal = deslize(z, deveria) ? 2 : 1, suspeitos = [];
+  conta.as.forEach((a, i) => {
+    const { inteira, menor, maior, fundo, topo } = faixas.get(a);
+    let v = conta.volta(z, x, i);
+    const certinho = Math.round(v * 10 ** (inteira ? 0 : a.casas || 2)) / 10 ** (inteira ? 0 : a.casas || 2);
+    if (!Number.isFinite(v) || certinho === x[i] || !bate(conta.faz(...x.map((y, j) => j === i ? certinho : y)), z) || certinho < Math.min(fundo * 2, fundo / 2) || certinho > topo) return;
+    v = certinho;
+    let sinais = deslize(x[i], v);
+    if (v >= menor && v <= maior && (x[i] > maior * 2 || x[i] < menor / 2)) sinais++; // fora do que aparece nas outras linhas
+    // 257,40 ÷ 42,90 dá 6 certinho: se está 8, foi um número só. Com preço redondo, ou com mais números diferentes, já não dá para saber.
+    if (conta.sinal === "×" && inteira && Math.abs(z / v) !== 1 && v >= menor && v <= maior) {
+      const preco = Math.round(Math.abs(z / v) * 100);
+      sinais = Math.max(sinais, preco > 100 && preco % 50 && distancia(String(x[i]), String(v), 1) <= 1 ? 2 : 1);
+    }
+    if (sinais) suspeitos.push({ a, v, sinais });
+  });
+  suspeitos.sort((p, q) => q.sinais - p.sinais);
+  const [s, segundo] = suspeitos;
+  if (!s || s.sinais < doTotal) return null;
+  return s.sinais === doTotal || segundo?.sinais === s.sinais ? { duvida: suspeitos.filter(p => p.sinais === s.sinais) } : s;
+}
+
 function contasErradas(caso, precos) {
-  const explicadas = new Set(precos.flatMap(p => p.marcas.map(m => m.l)));
+  const explicadas = new Set(precos.flatMap(p => p.marcas.map(m => m.l))), jaMudou = new Set();
   return caso.contas.flatMap(conta => {
-    const casos = [], trocas = [];
+    const casos = [], trocas = [], duvidas = [], mudou = [], alvos = [...conta.as, conta.c];
+    // o menor e o maior valor de cada coluna, sem contar os exageros
+    const faixas = new Map(conta.as.map(a => {
+      const v = caso.uteis.map((_, u) => valor(a, u)).filter(x => x !== null).sort((p, q) => p - q), corte = Math.min(3, Math.floor(v.length * 0.1));
+      return [a, { inteira: v.every(Number.isInteger), menor: v[corte], maior: v[v.length - 1 - corte], fundo: v[0], topo: v.at(-1) }];
+    }));
+    // se as contas grandes desta planilha fecham certinho, o preço não foi arredondado e nem a diferença de R$ 1,00 passa
+    let grandes = 0, certinhas = 0;
+    caso.uteis.forEach((_, u) => {
+      const x = conta.as.map(a => valor(a, u)), z = valor(conta.c, u);
+      if (z === null || x.includes(null) || sobraDoArredondamento(conta, x) < 0.1) return;
+      grandes++;
+      if (bate(conta.faz(...x), z, conta.folga)) certinhas++;
+    });
+    const arredonda = grandes < 5 || certinhas < grandes * 0.7;
     caso.uteis.forEach((linha, u) => {
       const x = conta.as.map(a => valor(a, u)), z = valor(conta.c, u);
       if (z === null || x.includes(null) || explicadas.has(linha.pos)) return;
       const deveria = conta.faz(...x);
-      if (bate(deveria, z) || Math.abs(deveria - z) <= sobraDoArredondamento(conta, x)) return;
+      if (bate(deveria, z, conta.folga) || arredonda && Math.abs(deveria - z) <= sobraDoArredondamento(conta, x)) return;
+      if (alvos.some(a => jaMudou.has(`${linha.pos},${a.k}`))) return; // é consequência de um erro que já apareceu em outra conta
+      const mudar = (a, v, texto) => { casos.push([linha, texto]); trocas.push(troca(linha, a.k, mostrarNumero(a, v), v)); mudou.push(`${linha.pos},${a.k}`); };
       // se trocar um dos números pelo valor de costume faz a conta bater, o errado é ele e não o total
       for (const a of conta.as) {
         const normal = caso.regras.find(r => r.alvo === a)?.normal(u);
         if (normal === undefined || normal === valor(a, u)) continue;
-        if (!bate(conta.faz(...conta.as.map((b, i) => b === a ? normal : x[i])), z)) continue;
-        casos.push([linha, `${contaEscrita(conta, u, { [a.k]: normal })} = ${mostrarNumero(conta.c, z)}`]);
-        trocas.push(troca(linha, a.k, mostrarNumero(a, normal), normal));
-        return;
+        if (!bate(conta.faz(...conta.as.map((b, i) => b === a ? normal : x[i])), z, conta.folga)) continue;
+        return mudar(a, normal, `${contaEscrita(conta, u, { [a.k]: normal })} = ${mostrarNumero(conta.c, z)}`);
       }
-      casos.push([linha, `${contaEscrita(conta, u)} = ${mostrarNumero(conta.c, deveria)}`]);
-      trocas.push(troca(linha, conta.c.k, mostrarNumero(conta.c, deveria), Math.round(deveria * 1e6) / 1e6));
+      const errou = quemErrou(conta, x, z, deveria, faixas);
+      if (errou?.duvida) { duvidas.push([linha, `${contaEscrita(conta, u)} = ${mostrarNumero(conta.c, deveria)}, e está ${linha.c[conta.c.k].s}`, [...errou.duvida.map(p => p.a), conta.c], errou.duvida]); return; }
+      if (errou) return mudar(errou.a, errou.v, conta.nome ? `${errou.a.nome} ${linha.c[errou.a.k].s} não fecha com ${conta.c.nome} ${linha.c[conta.c.k].s}` : `${contaEscrita(conta, u, { [errou.a.k]: errou.v })} = ${mostrarNumero(conta.c, z)}`);
+      mudar(conta.c, Math.round(deveria * (conta.nome === "Média" ? 10 ** (conta.c.casas || 0) : 1e6)) / (conta.nome === "Média" ? 10 ** (conta.c.casas || 0) : 1e6), `${contaEscrita(conta, u)} = ${mostrarNumero(conta.c, deveria)}`);
     });
-    return casos.length ? [{
+    for (const m of mudou) jaMudou.add(m);
+    for (const [l, , cs] of duvidas) for (const c of cs) jaMudou.add(`${l.pos},${c.k}`);
+    return [...(casos.length ? [{
       tipo: "A conta não bate", nivel: CERTO, refaz: true, trocas, marcas: trocas.map(t => ({ l: t.l, k: t.k })),
-      prova: provaDasLinhas(casos), conserto: quantas(casos.length, "Refazer a conta", "Refazer as # contas"),
-    }] : [];
+      prova: provaDasLinhas(casos), conserto: trocas.every(t => t.k === conta.c.k) ? quantas(casos.length, "Refazer a conta", "Refazer as # contas") : quantas(casos.length, `Mudar para ${trocas[0].para}`, "Corrigir os # números"),
+    }] : []), ...(duvidas.length ? [{
+      tipo: "A conta não bate", nivel: CERTO, trocas: [], conserto: null,
+      prova: [...provaDasLinhas(duvidas), ...(duvidas.length === 1 ? [["Também fecharia com", porExtenso(duvidas[0][3].slice(0, 2).map(({ a, v }) => `${curto(a.nome, 20)} ${mostrarNumero(a, v)}`)).replace(/ e (?!.* e )/, " ou ")]] : [])],
+      marcas: duvidas.flatMap(([l, , cs]) => cs.map(c => marca(l, c.k))),
+    }] : [])];
   });
 }
 
@@ -209,18 +289,20 @@ function acharRegras(caso) {
   const lerValor = (alvo, u) => alvo.tipo === "numero" ? valor(alvo, u)
     : documento(alvo) ? (documentoCerto(alvo, uteis[u].c[alvo.k]) ? uteis[u].c[alvo.k].s : null)
     : uteis[u].c[alvo.k].t === "s" ? certo(caso, alvo.k, uteis[u].c[alvo.k].s) : null;
+  const temLetra = lembrando(s => /[a-zà-ú]/i.test(s));
+  const donos = new Map(nomes.map(c => [c, uteis.map(l => l.c[c.k].t === "s" && temLetra(l.c[c.k].s) ? certo(caso, c.k, l.c[c.k].s) : null)]));
   for (const alvo of [...caso.numeros.filter(c => !resultados.has(c)), ...nomes, ...colunas.filter(documento)]) {
+    const lidos = uteis.map((_, u) => { const v = lerValor(alvo, u); return typeof v === "string" && !documento(alvo) && !temLetra(v) ? null : v; });
     const minimo = documento(alvo) ? 2 : alvo.tipo === "numero" ? 3 : 4, exigido = alvo.tipo === "numero" ? 0.85 : 0.95;
     let melhor = null;
     for (const dono of nomes) {
       if (dono === alvo) continue;
-      const grupos = new Map(), todos = [];
+      const grupos = new Map(), todos = [], nomesDoDono = donos.get(dono);
       for (let u = 0; u < uteis.length; u++) {
-        const c = uteis[u].c[dono.k], v = lerValor(alvo, u);
-        if (c.t !== "s" || v === null || !/[a-zà-ú]/i.test(c.s) || typeof v === "string" && !documento(alvo) && !/[a-zà-ú]/i.test(v)) continue;
-        const g = certo(caso, dono.k, c.s);
-        if (!grupos.has(g)) grupos.set(g, []);
-        grupos.get(g).push(v);
+        const g = nomesDoDono[u], v = lidos[u];
+        if (g === null || v === null) continue;
+        const grupo = grupos.get(g);
+        if (grupo) grupo.push(v); else grupos.set(g, [v]);
         todos.push(v);
       }
       let iguais = 0, vistas = 0, firmes = 0;
@@ -248,6 +330,8 @@ function foraDaRegra(caso) {
   return caso.regras.flatMap(regra => {
     const { alvo } = regra, k = alvo.k, pistas = [];
     if (/^(end|endereco|logradouro|rua)\b/.test(chave(alvo.nome))) return []; // uma loja pode ter vários endereços
+    const comOutro = (linha, nome) => linha.c.map((x, i) => i === k ? nome : x.s).join("\u0001");
+    let todasEscritas = null;
     caso.uteis.forEach((linha, u) => {
       const normal = regra.normal(u), c = linha.c[k];
       if (normal === undefined || !c.t) return;
@@ -255,7 +339,8 @@ function foraDaRegra(caso) {
         if (alvo.tipo !== "texto" && !documentoCerto(alvo, c)) return; // já aparece como inválido
         if (c.t !== "s" || querDizerNada(c) || certo(caso, k, c.s) === normal || parecidos(chave(c.s), chave(normal))) return;
         // se o valor de costume deixaria esta linha igual a outra, as duas existem e a diferença é de verdade
-        if (caso.uteis.some(o => o !== linha && certo(caso, k, o.c[k].s) === normal && o.c.every((x, i) => i === k || x.s === linha.c[i].s))) return;
+        todasEscritas ||= new Set(caso.uteis.map(o => comOutro(o, certo(caso, k, o.c[k].s))));
+        if (todasEscritas.has(comOutro(linha, normal))) return;
         pistas.push({
           tipo: `${alvo.nome} diferente do costume`, nivel: SUSPEITA, marcas: [marca(linha, k)], trocas: [troca(linha, k, normal, normal)],
           prova: [[`Linha ${linha.n}`, `${curto(regra.grupo(u), 40)}: ${curto(c.s, 30)}`], ["Nas outras linhas", curto(normal)]], conserto: `Mudar para ${curto(normal, 30)}`,
@@ -289,7 +374,26 @@ function linhasRepetidas(caso) {
     return x.tipo === "n" || x.tipo === "d" ? x.v + (x.hora || "") : chave(certo(caso, c.k, uteis[u].c[c.k].s));
   };
   const pistas = [], usadas = new Set(), vistas = new Map();
-  const partes = uteis.map((_, u) => outras.map(c => escrito(u, c)));
+  // Cada valor vira um número, e a linha toda vira a mistura deles. Tirar uma coluna da mistura é só misturar de novo.
+  const numeroDo = outras.map(() => new Map()), partes = [], misturas = [];
+  const pedaco = (i, n) => [Math.imul(n * 31 + i + 1, 0x9e3779b1 ^ i * 0x1b873593), Math.imul(n * 17 + i + 7, 0x85ebca6b ^ i * 0x27d4eb2f)].map((h, j) => Math.imul(h ^ h >>> 15, j ? 0xc2b2ae35 : 0x2c1b3c6d) ^ h >>> 13);
+  uteis.forEach((_, u) => {
+    let a = 0, b = 0;
+    const desta = outras.map((c, i) => {
+      const v = escrito(u, c), numeros = numeroDo[i];
+      let x = numeros.get(v);
+      if (!x) numeros.set(v, x = pedaco(i, numeros.size));
+      a ^= x[0]; b ^= x[1];
+      return v;
+    });
+    partes.push(desta);
+    misturas.push([a, b]);
+  });
+  const resumoDa = (u, sem) => {
+    const [x, y] = sem === undefined ? [0, 0] : numeroDo[sem].get(partes[u][sem]), [a, b] = misturas[u];
+    return ((a ^ x) >>> 0) * 0x200000 + ((b ^ y) >>> 11);
+  };
+  const iguais = (a, b, menos) => partes[a].every((v, i) => i === menos || v === partes[b][i]);
   const par = (a, b, nivel, prova, ks) => {
     usadas.add(b);
     pistas.push({
@@ -300,8 +404,9 @@ function linhasRepetidas(caso) {
 
   if (util) {
     uteis.forEach((linha, u) => {
-      const id = partes[u].join("\u0001"), a = vistas.get(id);
+      const id = resumoDa(u), a = vistas.get(id);
       if (a === undefined) { vistas.set(id, u); return; }
+      if (!iguais(a, u)) return;
       const mesmoCodigo = codigos.length > 0 && codigos.every(c => linha.c[c.k].s === uteis[a].c[c.k].s);
       par(a, u, mesmoCodigo ? CERTO : SUSPEITA,
         [["Linhas", `${uteis[a].n} e ${linha.n}`], ["De igual", mesmoCodigo || !codigos.length ? "Tudo" : `Tudo, menos ${codigos.map(c => c.nome).join(" e ")}`]],
@@ -312,9 +417,9 @@ function linhasRepetidas(caso) {
       const i = outras.indexOf(c), quase = new Map();
       for (let u = 0; u < uteis.length; u++) {
         if (usadas.has(u) || !partes[u][i]) continue;
-        const id = partes[u].toSpliced(i, 1).join("\u0001"), a = quase.get(id);
+        const id = resumoDa(u, i), a = quase.get(id);
         if (a === undefined) { quase.set(id, u); continue; }
-        if (usadas.has(a) || !parecidos(partes[a][i], partes[u][i])) continue;
+        if (usadas.has(a) || !iguais(a, u, i) || !parecidos(partes[a][i], partes[u][i])) continue;
         const [x, y] = [uteis[a], uteis[u]];
         par(a, u, SUSPEITA, [[`Linha ${x.n}`, curto(x.c[c.k].s)], [`Linha ${y.n}`, curto(y.c[c.k].s)], ["De igual", codigos.length ? `O resto, menos ${codigos.map(c => c.nome).join(" e ")}` : "Todo o resto"]], [c.k]);
       }
@@ -327,7 +432,11 @@ function linhasRepetidas(caso) {
   // mesmo código em linhas diferentes
   for (const c of codigos) {
     const grupos = new Map();
-    uteis.forEach((l, u) => { if (l.c[c.k].t && !usadas.has(u)) grupos.set(l.c[c.k].s, [...(grupos.get(l.c[c.k].s) || []), l]); });
+    uteis.forEach((l, u) => {
+      const s = l.c[c.k].s;
+      if (!l.c[c.k].t || usadas.has(u)) return;
+      if (grupos.has(s)) grupos.get(s).push(l); else grupos.set(s, [l]);
+    });
     if (uteis.length < 10 || grupos.size < uteis.length * 0.95) continue;
     const casos = [...grupos.values()].filter(g => g.length > 1);
     if (casos.length) boas.push({
@@ -347,12 +456,13 @@ const temMistura = s => /[a-zà-ú]/.test(s) && /[A-ZÀ-Ú]/.test(s);
 
 function nomesDiferentes(caso) {
   return caso.colunas.filter(c => c.tipo === "texto" && !c.codigo).flatMap(({ k, nome }) => {
-    const vezes = new Map();
+    const vezes = new Map(), onde = new Map();
     for (const linha of caso.uteis) {
       const c = linha.c[k];
       if (c.t !== "s" || c.s.length > 100) continue; // texto comprido é observação, não nome
-      const s = arrumado(c.s);
+      const s = arrumado(c.s), linhas = onde.get(s);
       vezes.set(s, (vezes.get(s) || 0) + 1);
+      if (linhas) linhas.push(linha); else onde.set(s, [linha]);
     }
     const grupos = new Map(), quaseTudoDiferente = vezes.size > caso.uteis.length * 0.8;
     for (const s of vezes.keys()) {
@@ -382,8 +492,7 @@ function nomesDiferentes(caso) {
       const nota = s => vezes.get(s) * 10 + (temMistura(s) ? 4 : 0) + (semAcento(s) !== s ? 2 : 0);
       const [melhor, ...outros] = nomes.sort((a, b) => nota(b) - nota(a));
       for (const s of outros) caso.nomeCerto[k].set(s, melhor);
-      const errados = new Set(outros);
-      const trocas = caso.uteis.filter(l => l.c[k].t === "s" && errados.has(arrumado(l.c[k].s))).map(l => troca(l, k, melhor, melhor));
+      const trocas = outros.flatMap(s => onde.get(s)).sort((a, b) => a.pos - b.pos).map(l => troca(l, k, melhor, melhor));
       pistas.push({
         tipo: `${melhor.length <= 24 ? melhor : "Mesmo nome"} escrito de ${nomes.length} jeitos`, nivel: CERTO, trocas, marcas: trocas.map(t => ({ l: t.l, k })),
         prova: [["Mais usado", melhor], ["Também aparece", outros.join(", ")]],
@@ -458,7 +567,7 @@ const SAO_OUTRA_COISA = new Set(["julho junho", "maio marco"]);
 // Parecidos o bastante para ser erro de digitação, sem confundir coisas diferentes de verdade
 function parecidos(a, b) {
   const menor = Math.min(a.length, b.length);
-  if (a === b || menor < 5) return false;
+  if (a === b || menor < 5 || Math.abs(a.length - b.length) > 2 || a[0] !== b[0] && a.length !== b.length) return false;
   if (a.replace(/\D/g, "") !== b.replace(/\D/g, "")) return false;            // Papel A4 e Papel A3
   if (SAO_OUTRA_COISA.has([a, b].sort().join(" "))) return false;
   if (letrasTrocadas(a, b)) return true;
@@ -470,6 +579,7 @@ function parecidos(a, b) {
     if (mudou.some(([p, q]) => p.length < 4 || q.length < 4)) return false;   // Camisa P e Camisa M
     if (mudou.every(([p, q]) => p.slice(0, -1) === q.slice(0, -1) || p + "s" === q || q + "s" === p || p + "a" === q || q + "a" === p) && soMudaOFim(a, b)) return false; // Renato e Renata
     if (mudou.some(([p, q]) => p[0] !== q[0])) return false;                  // Ana Lima e Ana Rima
+    if (mudou.some(([p, q]) => Math.min(p.length, q.length) < 8 && distancia(p, q, 1) > 1)) return false; // Carla e Carlos, Luís e Lucas
   }
   const limite = menor >= 9 ? 2 : 1;
   return distancia(a, b, limite) <= limite;
@@ -525,10 +635,11 @@ function numerosComoTexto(caso) {
       motivos.push([linha, `${s} (${motivo[0].toLowerCase()}${motivo.slice(1)})`]);
       desta.push(troca(linha, k, mostrarNumero(coluna, x.v), x.v));
     });
-    casos.push(...motivos);
-    trocas.push(...desta);
+    for (const m of motivos) casos.push(m);
+    for (const t of desta) trocas.push(t);
     if (!caso.tudoTexto && !coluna.codigo && forma !== "nativo") {
-      const todas = caso.uteis.flatMap((l, u) => coluna.lidas[u].tipo === "n" && !desta.some(t => t.l === l.pos) && l.c[k].t === "s"
+      const jaVai = new Set(desta.map(t => t.l));
+      const todas = caso.uteis.flatMap((l, u) => coluna.lidas[u].tipo === "n" && !jaVai.has(l.pos) && l.c[k].t === "s"
         ? [troca(l, k, mostrarNumero(coluna, coluna.lidas[u].v), coluna.lidas[u].v)] : []);
       if (todas.length) inteiras.push({
         tipo: `${coluna.nome} guardado como texto`, nivel: CERTO, trocas: todas, marcas: todas.map(t => ({ l: t.l, k })),
@@ -554,7 +665,9 @@ function outrasDatas(coluna) {
     faixa: [ordem[Math.floor(ordem.length * 0.01)] - 31, ordem[Math.ceil(ordem.length * 0.99) - 1] + 31],
     vizinhas(u) {
       if (!sobe && !desce) return [Infinity, -Infinity];
-      const antes = boas.findLast(b => b[0] < u)?.[1], depois = boas.find(b => b[0] > u)?.[1];
+      let i = 0, fim = boas.length; // procura pela metade: abre no meio, como numa lista telefônica
+      while (i < fim) { const meio = (i + fim) >> 1; if (boas[meio][0] < u) i = meio + 1; else fim = meio; }
+      const antes = boas[i - 1]?.[1], depois = boas[boas[i]?.[0] === u ? i + 1 : i]?.[1];
       return sobe ? [antes ?? -Infinity, depois ?? Infinity] : [depois ?? -Infinity, antes ?? Infinity];
     },
   };
@@ -601,8 +714,8 @@ function datasMalDigitadas(caso) {
 
 // A descrição diz "Poda de 31 árvores" e a coluna Poda diz 21: um dos dois está errado.
 function textoContraColuna(caso) {
-  const casos = [];
-  for (const texto of caso.colunas.filter(c => c.tipo === "texto" && !c.codigo))
+  const casos = [], emMinusculas = lembrando(s => semAcento(s).toLowerCase());
+  for (const texto of caso.colunas.filter(c => c.tipo === "texto" && !c.codigo && c.lidas.some((_, u) => /\d/.test(caso.uteis[u].c[c.k].s))))
     for (const coluna of caso.numeros) {
       const raiz = chave(coluna.nome).split(" ").find(p => p.length >= 4)?.slice(0, 5).replace(/[aeo]$/, "");
       if (!raiz) continue;
@@ -611,7 +724,7 @@ function textoContraColuna(caso) {
       caso.uteis.forEach((linha, u) => {
         const v = valor(coluna, u), c = linha.c[texto.k];
         if (v === null || c.t !== "s") return;
-        const frase = semAcento(c.s).toLowerCase(), m = frase.match(acha);
+        const frase = emMinusculas(c.s), m = frase.match(acha);
         if (!m) return;
         vistas++;
         valores.add(v);
@@ -619,7 +732,7 @@ function textoContraColuna(caso) {
         const somas = [...frase.slice(m.index).matchAll(/\d+/g)].map(n => soma += Number(n[0])); // "03 nins, 04 mutambas e 01 oiti" dá 8
         if (Number(m[1]) !== v && !somas.includes(v)) destes.push([linha, coluna, texto, m[1]]);
       });
-      if (vistas >= 15 && valores.size >= 2 && destes.length <= vistas * 0.05) casos.push(...destes);
+      if (vistas >= 15 && valores.size >= 2 && destes.length <= vistas * 0.05) for (const d of destes) casos.push(d);
     }
   return juntar(casos.map(([linha, coluna, texto, escrito]) => ({
     tipo: `${curto(coluna.nome, 20)} diferente do texto`, nivel: SUSPEITA, trocas: [], conserto: null, marcas: [marca(linha, coluna.k), marca(linha, texto.k)], escrever: [marca(linha, coluna.k)],
@@ -675,12 +788,21 @@ function datasForaDoLugar(caso) {
       pista(u, "Data longe das outras", [["As outras", `perto de ${dataEscrita(meio)}`]], perto);
     }
 
+    // coluna que cobre muitos anos, como a data de compra: só estranha o que fica muito depois ou muito antes de todas
+    else {
+      const ordem = datas.map(d => d[1]).sort((a, b) => a - b), n = ordem.length, hoje = Date.now() / 864e5 + 25569, nasceu = /nascimento|\bnasc\b/.test(chave(coluna.nome));
+      const pontas = Math.max(2, Math.floor(n * 0.08)), maior = ordem[n - 1 - pontas], menor = ordem[pontas], longe = Math.max(3000, maior - menor);
+      const absurdas = datas.filter(([, v]) => v - maior > longe || menor - v > longe || nasceu && v > hoje);
+      if (absurdas.length <= pontas) for (const [u] of absurdas) pista(u, "Data longe das outras", [["As outras", `de ${dataEscrita(menor)} a ${dataEscrita(maior)}`]]);
+    }
+
+    const longeDemais = new Set(pistas.map(p => p.marcas[0].l)), seguidas = datas.filter(([u]) => !longeDemais.has(caso.uteis[u].pos));
     // planilha em ordem de data com uma fora do lugar: quase sempre é dia e mês trocados
     let subidas = 0;
-    for (let i = 1; i < datas.length; i++) if (datas[i][1] >= datas[i - 1][1]) subidas++;
-    if (datas.length >= 15 && subidas / (datas.length - 1) >= 0.9)
-      for (let i = 1; i < datas.length - 1; i++) {
-        const [u, v] = datas[i], antes = datas[i - 1][1], depois = datas[i + 1][1];
+    for (let i = 1; i < seguidas.length; i++) if (seguidas[i][1] >= seguidas[i - 1][1]) subidas++;
+    if (seguidas.length >= 15 && subidas / (seguidas.length - 1) >= 0.9)
+      for (let i = 1; i < seguidas.length - 1; i++) {
+        const [u, v] = seguidas[i], antes = seguidas[i - 1][1], depois = seguidas[i + 1][1];
         if (!coluna.lidas[u].existe || antes > depois || (v >= antes - 3 && v <= depois + 3) || Math.abs(v - meio) > 1000) continue;
         const [d, m, a] = partes(v), trocada = d <= 12 ? diasDaData(a, d, m) : NaN;
         const serve = trocada >= antes && trocada <= depois;
@@ -702,9 +824,11 @@ function deduzir(caso, coluna, u) {
     if (conta.c === coluna) {
       const x = conta.as.map(a => valor(a, u));
       if (!x.includes(null)) { const v = conta.faz(...x); return { v, prova: `${contaEscrita(conta, u)} = ${mostrarNumero(coluna, v)}` }; }
-    } else if (conta.volta && conta.as.includes(coluna) && z !== null) {
-      const outra = conta.as.find(a => a !== coluna), y = valor(outra, u);
-      if (y) { const v = conta.volta(z, y); return { v, prova: `${mostrarNumero(conta.c, z)} ${conta.sinal === "×" ? "÷" : "−"} ${mostrarNumero(outra, y)} = ${mostrarNumero(coluna, v)}` }; }
+    } else if (conta.as.includes(coluna) && z !== null) {
+      const i = conta.as.indexOf(coluna), x = conta.as.map((a, j) => j === i ? 0 : valor(a, u)), v = x.includes(null) ? NaN : conta.volta(z, x, i);
+      if (!Number.isFinite(v) || (conta.sinal === "×" && x.some((y, j) => j !== i && j < 2 && !y))) continue;
+      if (conta.as.length > 2) return { v, prova: `É o que falta para ${conta.c.nome} dar ${mostrarNumero(conta.c, z)}` };
+      return { v, prova: `${mostrarNumero(conta.c, z)} ${conta.sinal === "×" ? "÷" : "−"} ${mostrarNumero(conta.as[1 - i], x[1 - i])} = ${mostrarNumero(coluna, v)}` };
     }
   }
   const regra = caso.regras.find(r => r.alvo === coluna), v = regra?.normal(u);
@@ -782,8 +906,9 @@ function tipoTrocado(caso) {
   return ["numero", "data"].flatMap(tipo => {
     const errado = tipo === "numero" ? "d" : "n";
     const casos = caso.colunas.filter(c => c.tipo === tipo && !c.semNome).flatMap(coluna => {
-      const estes = caso.uteis.filter((l, u) => { const t = coluna.lidas[u].tipo; return l.c[coluna.k].t !== "e" && !l.solta && !caso.jaDeduzidas.has(`${l.pos},${coluna.k}`) && (t === "t" || t === errado); });
-      return estes.length <= Math.max(2, coluna.cheias * 0.05) ? estes.map(l => [l, coluna, tipo === "numero" && deduzir(caso, coluna, l.u)]) : []; // se são muitos, é o jeito da coluna
+      const estes = caso.uteis.filter((l, u) => { const t = coluna.lidas[u].tipo; return (t === "t" || t === errado) && l.c[coluna.k].t !== "e" && !l.solta && !caso.jaDeduzidas.has(`${l.pos},${coluna.k}`); });
+      const vistos = estes.length > coluna.cheias * 0.2 ? [] : estes.map(l => [l, coluna, tipo === "numero" && deduzir(caso, coluna, l.u)]);
+      return estes.length <= Math.max(2, coluna.cheias * 0.05) ? vistos : vistos.filter(v => v[2] && !v[2].costume); // se são muitos, é o jeito da coluna, a não ser que a conta diga o valor
     }).sort((a, b) => a[0].pos - b[0].pos);
     return [true, false].flatMap(sabe => {
       const destes = casos.filter(c => !!c[2] === sabe), trocas = sabe ? destes.map(([l, coluna, achado]) => trocaDeduzida(l, coluna, achado)) : [];
@@ -855,7 +980,8 @@ const PROVEDORES = [[/^(gmial|gmal|gamil|gmai|gnail|gmaill|gemail)\./, "gmail."]
 
 function emails(caso) {
   return caso.colunas.filter(c => c.tipo === "email").flatMap(({ k }) => {
-    const casos = [];
+    const casos = [], casas = maisComum(caso.uteis.map(l => l.c[k].s.trim().toLowerCase()).filter(s => EMAIL.test(s)).map(s => s.split("@")[1])).contagem;
+    const conhecida = casa => casas.has(casa) ? casa : [...casas].filter(([outra, n]) => n > 1 && outra.split(".")[0] === casa.split(".")[0]).sort((a, b) => b[1] - a[1])[0]?.[0] ?? casa; // "empresa.con" onde as outras são "empresa.com.br"
     for (const linha of caso.uteis) {
       const s = linha.c[k].s;
       if (!linha.c[k].t || querDizerNada(linha.c[k])) continue;
@@ -864,6 +990,7 @@ function emails(caso) {
       for (const [errado, provedor] of PROVEDORES) casa = casa.replace(errado, provedor);
       if (/^(gmail|hotmail|outlook|yahoo)$/.test(casa)) casa += ".com";
       if (/^gmail\.com\.?br$|^gmailcom$/.test(casa)) casa = "gmail.com";
+      if (casa !== s.trim().split("@")[1]?.toLowerCase()) casa = conhecida(casa);
       const novo = `${nome}@${casa}`;
       if (EMAIL.test(s.trim()) && casa === s.trim().split("@")[1].toLowerCase()) continue;
       casos.push([linha, EMAIL.test(novo) && resto.length === 1 ? novo : null]);

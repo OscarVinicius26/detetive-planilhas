@@ -1,3 +1,9 @@
+@font-face { font-family: "Courier Prime"; font-weight: 400; font-display: swap; src: url(letras/courier-prime.woff2) format("woff2"); }
+@font-face { font-family: "Courier Prime"; font-weight: 700; font-display: swap; src: url(letras/courier-prime-negrito.woff2) format("woff2"); }
+@font-face { font-family: "Familjen Grotesk"; font-weight: 500 700; font-display: swap; src: url(letras/familjen-grotesk.woff2) format("woff2"); }
+@font-face { font-family: "Kalam"; font-weight: 400; font-display: swap; src: url(letras/kalam.woff2) format("woff2"); }
+@font-face { font-family: "Kalam"; font-weight: 700; font-display: swap; src: url(letras/kalam-negrito.woff2) format("woff2"); }
+
 :root {
   color-scheme: light;
   --carbono: #2c3590;      /* a mesa: azul de papel carbono */

@@ -3,11 +3,21 @@
 const SEM_CONSERTOS = { novos: new Map(), apagadas: new Set() };
 
 // Cada linha útil com o valor final de cada coluna: número, dia (número) ou texto; null quando não dá para usar
-function linhasProntas(tabela, { novos, apagadas } = SEM_CONSERTOS) {
+const jaProntas = new WeakMap(); // os gráficos e a comparação usam as mesmas linhas: não precisa refazer
+function linhasProntas(tabela, decidido = SEM_CONSERTOS) {
+  const dono = decidido === SEM_CONSERTOS ? tabela : decidido, feitas = jaProntas.get(dono);
+  if (feitas?.tabela === tabela) return feitas.linhas;
+  const linhas = prontas(tabela, decidido);
+  jaProntas.set(dono, { tabela, linhas });
+  return linhas;
+}
+
+function prontas(tabela, { novos, apagadas }) {
+  const mudadas = new Set([...novos.values()].map(t => t.l)), novo = (linha, k) => mudadas.has(linha.pos) ? novos.get(`${linha.pos},${k}`) : undefined;
   return tabela.uteis.flatMap((linha, u) => apagadas.has(linha.pos) ? [] : [{
     n: linha.n,
     v: tabela.colunas.map((coluna, k) => {
-      const nova = novos.get(`${linha.pos},${k}`), lida = coluna.lidas[u], c = linha.c[k];
+      const nova = novo(linha, k), lida = coluna.lidas[u], c = linha.c[k];
       if (coluna.tipo === "numero") {
         if (nova) return typeof nova.v === "number" ? nova.v : null;
         return lida.tipo === "n" && (tabela.tudoTexto || c.t === "n") ? lida.v : null; // número guardado como texto fica fora da soma do Excel
@@ -15,7 +25,7 @@ function linhasProntas(tabela, { novos, apagadas } = SEM_CONSERTOS) {
       if (coluna.tipo === "data") return nova ? Math.floor(nova.v) : lida.tipo === "d" && lida.existe ? Math.floor(lida.v) : null;
       return arrumado(nova?.para ?? c.s) || null;
     }),
-    s: tabela.colunas.map((_, k) => arrumado(novos.get(`${linha.pos},${k}`)?.para ?? linha.c[k].s)),
+    s: tabela.colunas.map((_, k) => arrumado(novo(linha, k)?.para ?? linha.c[k].s)),
   }]);
 }
 
@@ -64,10 +74,10 @@ function somarNoTempo(linhas, data, coluna) {
   if (dias.length < 5) return null;
   // uma data perdida em 2062 não pode espremer o gráfico inteiro
   const q = p => dias[Math.floor((dias.length - 1) * p)], folga = Math.max(31, (q(0.95) - q(0.05)) * 1.5);
-  const cabe = d => d !== null && d >= q(0.05) - folga && d <= q(0.95) + folga;
+  const primeiro = q(0.05) - folga, ultimo = q(0.95) + folga, cabe = d => d !== null && d >= primeiro && d <= ultimo;
   const usados = dias.filter(cabe), inicio = usados[0], fim = usados.at(-1), partes = d => dataEscrita(d).split("/").map(Number);
   const jeito = fim - inicio <= 62 ? "dia" : fim - inicio <= 36 * 31 ? "mês" : "ano";
-  const id = d => { const [, m, a] = partes(d); return jeito === "dia" ? d : jeito === "mês" ? a * 12 + m - 1 : a; };
+  const id = lembrando(d => { const [, m, a] = partes(d); return jeito === "dia" ? d : jeito === "mês" ? a * 12 + m - 1 : a; });
   if (id(fim) - id(inicio) < 2) return null;
   const pontos = [];
   for (let i = id(inicio); i <= id(fim); i++) pontos.push({ id: i, nome: jeito === "dia" ? dataEscrita(i).slice(0, 5) : jeito === "mês" ? `${MESES[i % 12]}/${String(Math.floor(i / 12)).slice(2)}` : String(i), v: 0 });

@@ -21,6 +21,8 @@ async function abrirOutra(arquivo, bytes) {
   await new Promise(r => setTimeout(r, 30));
   try {
     const nova = await lerArquivo(arquivo.name, bytes || new Uint8Array(await arquivo.arrayBuffer()));
+    recadoDaOutra("Procurando erros", arquivo.name);
+    await new Promise(r => setTimeout(r, 30));
     const mesma = nova.abas.find(a => a.nome === trabalho.aba.nome) || nova.abas[maiorAba(nova)], t = montarTabela(mesma);
     const pistasDela = investigar(t); // também serve para entender as contas da outra
     const [aqui, la] = nomesCurtos(planilha.arquivo, arquivo.name);

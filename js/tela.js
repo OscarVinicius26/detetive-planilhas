@@ -53,12 +53,19 @@ function recado(titulo = CONVITE[0], texto = CONVITE[1], erro = false) {
   $("escolher").classList.toggle("erro", erro);
 }
 
+const MAXIMO_DE_LINHAS = 300000; // até aqui foi testado; acima disso demora demais e pode faltar memória
 async function abrirArquivo(arquivo) {
   if (!arquivo) return;
   recado("Lendo a planilha", arquivo.name);
-  await new Promise(r => setTimeout(r, 30)); // deixa o recado aparecer antes do trabalho pesado
+  const respirar = () => new Promise(r => setTimeout(r, 30)); // deixa o recado aparecer antes do trabalho pesado
+  await respirar();
   try {
-    conferir(await lerArquivo(arquivo.name, new Uint8Array(await arquivo.arrayBuffer())));
+    const nova = await lerArquivo(arquivo.name, new Uint8Array(await arquivo.arrayBuffer()));
+    const linhas = Math.max(...nova.abas.map(a => a.linhas.length));
+    if (linhas > MAXIMO_DE_LINHAS + 1) throw new ErroDeLeitura(`Planilha grande demais: ${linhas.toLocaleString("pt-BR")} linhas. O máximo é ${MAXIMO_DE_LINHAS.toLocaleString("pt-BR")}.`);
+    recado("Procurando erros", `${linhas.toLocaleString("pt-BR")} linhas`);
+    await respirar();
+    conferir(nova);
     recado();
   } catch (e) {
     if (!(e instanceof ErroDeLeitura)) console.error(e);

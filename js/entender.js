@@ -117,12 +117,25 @@ function adivinharData(coluna, texto, [menor, maior], [antes, depois]) {
 
 // ---------- comparar textos ----------
 
+// Numa planilha grande o mesmo texto aparece milhares de vezes: a resposta da primeira vez serve para as outras
+function lembrando(fazer) {
+  let feitos = new Map();
+  return texto => {
+    let r = feitos.get(texto);
+    if (r === undefined) {
+      if (feitos.size > 50000) feitos = new Map(); // não deixa a memória crescer sem fim
+      feitos.set(texto, r = fazer(texto));
+    }
+    return r;
+  };
+}
+
 const semAcento = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-const arrumado = t => t.replace(/[\s\u00a0]+/g, " ").trim();
+const arrumado = lembrando(t => t.replace(/[\s\u00a0]+/g, " ").trim());
 // "-", "n/a" e parecidos: a pessoa quis dizer "não tem", então não é erro nem conta como preenchida
 const querDizerNada = c => c.t === "s" && /^\s*([-–—.*_]+|n\s?\/\s?[ad]|n[ãa]o se aplica|null|nan)\s*$/i.test(c.s);
 const horaEmDias = hora => hora ? hora.split(":").reduce((s, p, i) => s + Number(p) / [24, 1440, 86400][i], 0) : 0;
-const chave = t => semAcento(arrumado(t)).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const chave = lembrando(t => semAcento(arrumado(t)).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim());
 
 const maisComum = lista => {
   const vezes = new Map();
@@ -193,14 +206,15 @@ const EMAIL = /^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/i;
 
 function entenderColuna(tabela, coluna, k) {
   const celulas = tabela.uteis.map(l => querDizerNada(l.c[k]) ? VAZIA : l.c[k]);
+  const lerTexto = lembrando(s => {
+    const data = lerData(s), numero = !data && lerNumero(s);
+    return data ? { tipo: "d", ...data } : numero ? { tipo: "n", ...numero } : { tipo: "t" };
+  });
   const lidas = coluna.lidas = celulas.map(c => {
     if (c.t === "n") return { tipo: "n", v: c.v, forma: "nativo" };
     if (c.t === "d") return { tipo: "d", v: c.v, forma: "nativo", existe: true };
     if (c.t !== "s" || c.hora) return { tipo: c.t && "t" };
-    const data = lerData(c.s);
-    if (data) return { tipo: "d", ...data, hora: data.hora };
-    const numero = lerNumero(c.s);
-    return numero ? { tipo: "n", ...numero } : { tipo: "t" };
+    return { ...lerTexto(c.s) };
   });
   const cheia = celulas.filter(c => c.t).length;
   coluna.cheias = cheia;
@@ -244,7 +258,7 @@ function entenderColuna(tabela, coluna, k) {
     const zeroNaFrente = celulas.filter(c => c.t === "s" && /^0\d/.test(c.s)).length > cheia * 0.1;
     const periodo = inteiros && (/\bano\b/.test(titulo) && valores.every(v => v > 1900 && v < 2100) || /\bmes\b/.test(titulo) && valores.every(v => v >= 1 && v <= 12));
     coluna.periodo = periodo;
-    coluna.codigo = inteiros && (periodo || pareceCodigo || zeroNaFrente || (k === 0 && unicos >= 0.98 && emOrdem && valores.length >= 10));
+    coluna.codigo = inteiros && (periodo || pareceCodigo || zeroNaFrente || (k === 0 && unicos >= Math.min(0.98, 1 - 1 / valores.length) && emOrdem && valores.length >= 10));
     return;
   }
   coluna.codigo = pareceCodigo || (cheia >= 10 && new Set(textos).size === cheia && casam(t => /\d/.test(t) && !/\s/.test(t)) >= 0.9);

@@ -33,10 +33,14 @@ function comparar(nesta, outra) {
 }
 
 // lado a lado, o que há de diferente entre duas linhas
-const diferencas = (x, y, pares) => pares.flatMap(([c, d]) => {
-  const a = c.tipo === d.tipo ? x.v[c.k] ?? x.s[c.k] : x.s[c.k], b = c.tipo === d.tipo ? y.v[d.k] ?? y.s[d.k] : y.s[d.k];
-  return mesmoValor(a, b) ? [] : [{ coluna: c.nome, nesta: x.s[c.k], outra: y.s[d.k] }];
-});
+const igualAqui = (x, y, [c, d]) => c.tipo === d.tipo ? mesmoValor(x.v[c.k] ?? x.s[c.k], y.v[d.k] ?? y.s[d.k]) : x.s[c.k] === y.s[d.k];
+const diferencas = (x, y, pares) => pares.filter(p => !igualAqui(x, y, p)).map(([c, d]) => ({ coluna: c.nome, nesta: x.s[c.k], outra: y.s[d.k] }));
+// só conta, e desiste quando passa do limite
+function quantasDiferencas(x, y, pares, limite) {
+  let n = 0;
+  for (const p of pares) if (!igualAqui(x, y, p) && ++n > limite) break;
+  return n;
+}
 
 function porChave(a, b, pares) {
   let melhor = null;
@@ -54,13 +58,20 @@ function porChave(a, b, pares) {
     if (nota >= 0.3 && nota > (melhor?.nota || 0)) melhor = { nota, c, d, y };
   }
   if (!melhor) return null;
-  const { c, y } = melhor, achadas = new Set(), r = { chave: c.nome, k: c.k, iguais: 0, diferentes: [], soNesta: [], soNaOutra: [] };
+  const { c, y } = melhor, achadas = new Set(), semCodigo = b.filter(o => !chave(o.s[melhor.d.k])), r = { chave: c.nome, k: c.k, iguais: 0, diferentes: [], soNesta: [], soNaOutra: [] };
   for (const l of a) {
     // código repetido ou vazio: fica com a linha mais parecida que ainda não tem par
-    const id = chave(l.s[c.k]), candidatas = (id ? y.get(id) || [] : b.filter(o => !chave(o.s[melhor.d.k]))).filter(o => !achadas.has(o));
-    const [par, d] = candidatas.map(o => [o, diferencas(l, o, pares)]).reduce((m, x) => !m[0] || x[1].length < m[1].length ? x : m, []);
+    const id = chave(l.s[c.k]);
+    let par = null, menos = Infinity;
+    for (const o of id ? y.get(id) || [] : semCodigo) {
+      if (achadas.has(o)) continue;
+      const n = quantasDiferencas(l, o, pares, menos);
+      if (n < menos) [par, menos] = [o, n];
+      if (!n) break;
+    }
     if (!par) { r.soNesta.push(l); continue; }
     achadas.add(par);
+    const d = menos ? diferencas(l, par, pares) : [];
     if (d.length) r.diferentes.push({ nesta: l, outra: par, celulas: d }); else r.iguais++;
   }
   r.soNaOutra = b.filter(l => !achadas.has(l));
@@ -77,18 +88,19 @@ function porSemelhanca(a, b, pares) {
     if (par) { r.iguais++; usadas.add(par); } else sobrouA.push(l);
   }
   if (r.iguais < Math.min(a.length, b.length) * 0.2) return null; // são listas diferentes
-  let sobrouB = b.filter(l => !usadas.has(l));
+  const sobrouB = b.filter(l => !usadas.has(l)), cabeNoTempo = sobrouA.length * sobrouB.length < 4e6;
   for (const l of sobrouA) {
-    let melhor = null;
-    if (sobrouA.length * sobrouB.length < 4e6) for (const o of sobrouB) {
-      const d = diferencas(l, o, pares);
-      if (d.length <= pares.length * 0.4 && (!melhor || d.length < melhor.celulas.length)) melhor = { nesta: l, outra: o, celulas: d };
+    let par = null, menos = Math.floor(pares.length * 0.4) + 1;
+    if (cabeNoTempo) for (const o of sobrouB) {
+      if (usadas.has(o)) continue;
+      const n = quantasDiferencas(l, o, pares, menos - 1);
+      if (n < menos) [par, menos] = [o, n];
     }
-    if (!melhor) { r.soNesta.push(l); continue; }
-    r.diferentes.push(melhor);
-    sobrouB = sobrouB.filter(o => o !== melhor.outra);
+    if (!par) { r.soNesta.push(l); continue; }
+    usadas.add(par);
+    r.diferentes.push({ nesta: l, outra: par, celulas: diferencas(l, par, pares) });
   }
-  r.soNaOutra = sobrouB;
+  r.soNaOutra = sobrouB.filter(l => !usadas.has(l));
   return r;
 }
 

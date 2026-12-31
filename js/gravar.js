@@ -73,10 +73,10 @@ async function gravarXlsx({ zip, desde1904 }, mudancas) {
     const xml = await zip.abrir(m.aba.caminho);
     const apagar = new Set([...m.apagadas].map(l => m.tabela.linhas[l].n));
     const fora = xml.replace(SEM_CELULAS, "");
-    const primeira = Math.min(...apagar);
+    const primeira = [...apagar].reduce((a, b) => Math.min(a, b), Infinity);
     const simples = !apontada && [...fora.matchAll(/<(?:\w+:)?(\w+)/g)].every(t => NAO_APONTAM.has(t[1]))
       && [...marcas(fora, "mergeCell")].every(c => Number(atributo(c[1], "ref").match(/\d+$/)) < primeira);
-    if (!simples) emBranco.push(...apagar);
+    if (!simples) for (const n of apagar) emBranco.push(n);
     novos.set(m.aba.caminho.toLowerCase(), mudarAba(xml, m, apagar, simples, estilos, desde1904));
   }
   if (estilos.mudou()) novos.set("xl/styles.xml", estilos.xml());
