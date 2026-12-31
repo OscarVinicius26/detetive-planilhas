@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Detetive de Planilhas</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=Familjen+Grotesk:wght@500;600;700&family=Kalam:wght@400;700&display=swap">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body data-tela="entrada">
+
+<main id="entrada" class="tela">
+  <div class="convite">
+    <h1>Detetive de Planilhas</h1>
+    <p>Acha os erros, mostra a prova e conserta com você.</p>
+    <button id="exemplo" class="botao">Testar com um exemplo</button>
+    <button id="voltar" class="simples" data-ir="investigacao" hidden></button>
+    <p class="promessa">Funciona sem internet.<br>A planilha não sai deste computador.</p>
+    <p class="lembrados" id="lembrados" hidden></p>
+  </div>
+  <label class="papel solte" id="solte">
+    <input type="file" id="arquivo" accept=".xlsx,.xlsm,.csv">
+    <span class="furos"></span>
+    <span class="recado">
+      <svg viewBox="0 0 420 190" aria-hidden="true"><path pathLength="1" d="M58 104C40 44 150 14 236 20c98 6 160 44 150 92-10 46-108 66-206 58C96 164 36 140 48 88 56 54 118 26 190 18"/></svg>
+      <b id="recado">Solte a planilha aqui</b>
+    </span>
+    <span class="escolher" id="escolher" role="status">ou clique para escolher (Excel ou CSV)</span>
+    <span class="furos"></span>
+  </label>
+</main>
+
+<nav id="partes" aria-label="Partes" hidden>
+  <button data-ir="investigacao">Pistas</button>
+  <button data-ir="resultado">Resultado</button>
+  <button data-ir="graficos">Gráficos</button>
+  <button data-ir="comparacao">Comparar</button>
+  <button data-ir="entrada" class="trocar">Trocar planilha</button>
+</nav>
+
+<main id="investigacao" class="tela" hidden>
+  <section class="mesa" id="mesa" tabindex="0" aria-label="Planilha">
+    <div class="papel">
+      <span class="furos"></span>
+      <table id="planilha"></table>
+      <span class="furos"></span>
+    </div>
+  </section>
+  <aside class="lado">
+    <header>
+      <h2 id="contagem"></h2>
+      <p>Arquivo: <span id="nome"></span></p>
+      <p>Linhas: <span id="linhas"></span></p>
+      <p id="mantidas" hidden></p>
+      <label id="abas" hidden>Aba: <select id="aba"></select></label>
+    </header>
+    <ol id="pistas"></ol>
+    <footer>
+      <button id="ver" class="botao">Ver resultado</button>
+    </footer>
+  </aside>
+</main>
+
+<main id="resultado" class="tela" hidden>
+  <section class="mesa" tabindex="0" aria-label="O que mudou">
+    <div class="papel">
+      <span class="furos"></span>
+      <table id="mudancas"></table>
+      <span class="furos"></span>
+    </div>
+  </section>
+  <aside class="lado saldo">
+    <h2 id="titulo-da-soma"></h2>
+    <dl>
+      <div id="linha-antes"><dt>Antes</dt><dd id="antes"></dd></div>
+      <div><dt>Agora</dt><dd id="agora"></dd></div>
+    </dl>
+    <p id="resumo"></p>
+    <button class="botao" id="baixar">Baixar planilha limpa</button>
+    <button class="simples" id="baixar-lista">Baixar lista do que mudou</button>
+    <button class="simples" id="lembrar">Lembrar para a próxima planilha</button>
+    <p class="aviso" id="aviso" role="status"></p>
+  </aside>
+</main>
+
+<main id="graficos" class="tela" hidden>
+  <section class="mesa" tabindex="0" aria-label="Gráficos">
+    <div class="papel">
+      <span class="furos"></span>
+      <div class="folha" id="folha"></div>
+      <span class="furos"></span>
+    </div>
+  </section>
+  <aside class="lado">
+    <h2 id="total-do-grafico"></h2>
+    <p id="nome-do-total"></p>
+    <div class="escolhas">
+      <label>Somar <select id="g-soma"></select></label>
+      <label>Separar por <select id="g-grupo"></select></label>
+    </div>
+    <p class="legenda" id="legenda" hidden><i></i>Antes dos consertos</p>
+  </aside>
+</main>
+
+<main id="comparacao" class="tela" hidden>
+  <section class="mesa" tabindex="0" aria-label="Comparação">
+    <label class="papel solte" id="solte-outra">
+      <input type="file" id="outro-arquivo" accept=".xlsx,.xlsm,.csv">
+      <span class="furos"></span>
+      <span class="recado">
+        <svg viewBox="0 0 420 190" aria-hidden="true"><path pathLength="1" d="M58 104C40 44 150 14 236 20c98 6 160 44 150 92-10 46-108 66-206 58C96 164 36 140 48 88 56 54 118 26 190 18"/></svg>
+        <b id="outro-recado">Solte a outra planilha aqui</b>
+      </span>
+      <span class="escolher" id="outro-escolher" role="status">ou clique para escolher (Excel ou CSV)</span>
+      <span class="furos"></span>
+    </label>
+    <div class="papel" id="papel-da-comparacao">
+      <span class="furos"></span>
+      <table id="comparadas"></table>
+      <span class="furos"></span>
+    </div>
+  </section>
+  <aside class="lado">
+    <h2 id="c-titulo"></h2>
+    <p>Arquivo: <span id="c-nesta"></span></p>
+    <p id="c-linha-outra">Comparado com: <span id="c-outra"></span></p>
+    <dl class="contas" id="c-contas"></dl>
+    <div class="escolhas" id="c-escolhas">
+      <label>Ver <select id="c-ver"><option value="linhas">Linha por linha</option><option value="totais">Totais</option></select></label>
+      <label class="so-totais">Somar <select id="c-soma"></select></label>
+      <label class="so-totais">Separar por <select id="c-grupo"></select></label>
+    </div>
+    <button class="botao" id="c-exemplo">Usar o exemplo de outubro</button>
+    <button class="botao" id="c-baixar">Baixar comparação</button>
+    <button class="simples" id="c-trocar">Comparar com outra</button>
+    <p class="aviso" id="c-aviso" role="status"></p>
+  </aside>
+</main>
+
+<div id="dica" role="status" hidden></div>
+
+<script src="js/ler.js"></script>
+<script src="js/entender.js"></script>
+<script src="js/pistas.js"></script>
+<script src="js/consertar.js"></script>
+<script src="js/lembrar.js"></script>
+<script src="js/somar.js"></script>
+<script src="js/comparar.js"></script>
+<script src="js/gravar.js"></script>
+<script src="js/exemplo.js"></script>
+<script src="js/tela.js"></script>
+<script src="js/tela-graficos.js"></script>
+<script src="js/tela-comparar.js"></script>
+</body>
+</html>
